@@ -3,6 +3,7 @@ import WebKit
 import CoreLocation
 import PhotosUI
 import UniformTypeIdentifiers
+import UserNotifications
 
 struct WebView: UIViewRepresentable {
     @ObservedObject var model: WebContainerModel
@@ -47,8 +48,20 @@ struct WebView: UIViewRepresentable {
             switch action {
             case "requestLocation":
                 locationManager.delegate = self
-                locationManager.requestWhenInUseAuthorization()
-                if CLLocationManager.locationServicesEnabled() { locationManager.requestLocation() }
+                guard CLLocationManager.locationServicesEnabled() else {
+                    send(action: "requestLocation", data: ["error": "Location Services are disabled"])
+                    return
+                }
+                switch locationManager.authorizationStatus {
+                case .authorizedAlways, .authorizedWhenInUse:
+                    locationManager.requestLocation()
+                case .notDetermined:
+                    locationManager.requestWhenInUseAuthorization()
+                case .denied, .restricted:
+                    send(action: "requestLocation", data: ["error": "Location permission was denied"])
+                @unknown default:
+                    send(action: "requestLocation", data: ["error": "Unknown location authorization status"])
+                }
             case "openCamera":
                 openCamera()
             case "pickFile":
@@ -77,8 +90,16 @@ struct WebView: UIViewRepresentable {
                 DispatchQueue.main.async {
                     guard let self else { return }
                     if granted { UIApplication.shared.registerForRemoteNotifications() }
-                    self.send(action: "requestPushPermission", data: ["granted": granted, "error": error?.localizedDescription as Any? ?? NSNull()])
+                    self.send(action: "requestPushPermission", data: ["granted": granted, "error": error?.localizedDescription ?? ""])
                 }
+            }
+        }
+
+        func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+            if manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse {
+                manager.requestLocation()
+            } else if manager.authorizationStatus == .denied || manager.authorizationStatus == .restricted {
+                send(action: "requestLocation", data: ["error": "Location permission was denied"])
             }
         }
 
@@ -122,6 +143,8 @@ struct WebView: UIViewRepresentable {
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
             guard let url = urls.first else { return }
             do {
+                let hasAccess = url.startAccessingSecurityScopedResource()
+                defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
                 let data = try Data(contentsOf: url)
                 send(action: "pickFile", data: [
                     "name": url.lastPathComponent,
