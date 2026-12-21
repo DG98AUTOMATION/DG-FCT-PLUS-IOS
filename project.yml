@@ -1,0 +1,37 @@
+name: FCTPlus
+options:
+  bundleIdPrefix: com.dgautomation
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    GENERATE_INFOPLIST_FILE: YES
+    INFOPLIST_KEY_CFBundleDisplayName: "FCT PLUS"
+    INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "FCT PLUS uses your location to support attendance check-in."
+    INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription: "FCT PLUS uses location only for attendance features you authorize."
+    INFOPLIST_KEY_NSCameraUsageDescription: "FCT PLUS uses the camera when you choose to capture or upload an image."
+    INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "FCT PLUS accesses photos you select to attach to your work."
+    INFOPLIST_KEY_UIFileSharingEnabled: YES
+    INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
+    INFOPLIST_KEY_UILaunchScreen_Generation: YES
+targets:
+  FCTPlus:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/FCTPlus
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dgautomation.fctplus
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: ""
+        SWIFT_EMIT_LOC_STRINGS: YES
+    info:
+      path: Sources/Info.plist
+      properties:
+        UIApplicationSupportsIndirectInputEvents: true
+        UIUserInterfaceStyle: Automatic
