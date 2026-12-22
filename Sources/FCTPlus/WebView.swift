@@ -70,8 +70,7 @@ struct WebView: UIViewRepresentable {
                 picker.allowsMultipleSelection = false
                 present(picker)
             case "shareFile":
-                guard let text = body["text"] as? String else { return }
-                share(text)
+                shareFile(from: body)
             case "requestPushPermission":
                 requestPushPermission()
             default:
@@ -156,11 +155,35 @@ struct WebView: UIViewRepresentable {
             }
         }
 
-        private func share(_ text: String) {
-            let activity = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+        private func shareFile(from body: [String: Any]) {
+            if let encoded = body["base64"] as? String, let data = Data(base64Encoded: encoded) {
+                let fileName = (body["fileName"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "FCT-PLUS-export"
+                let safeName = URL(fileURLWithPath: fileName).lastPathComponent
+                let fileURL = FileManager.default.temporaryDirectory.appendingPathComponent(safeName)
+                do {
+                    try data.write(to: fileURL, options: .atomic)
+                    presentShareSheet(items: [fileURL])
+                } catch {
+                    send(action: "shareFile", data: ["error": error.localizedDescription])
+                }
+            } else if let text = body["text"] as? String {
+                presentShareSheet(items: [text])
+            } else {
+                send(action: "shareFile", data: ["error": "Missing file data or text"])
+            }
+        }
+
+        private func presentShareSheet(items: [Any]) {
+            let activity = UIActivityViewController(activityItems: items, applicationActivities: nil)
+            if let popover = activity.popoverPresentationController {
+                popover.sourceView = activeWebView
+                popover.sourceRect = activeWebView?.bounds ?? .zero
+            }
             if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
                let root = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController {
-                root.present(activity, animated: true)
+                var top = root
+                while let presented = top.presentedViewController { top = presented }
+                top.present(activity, animated: true)
             }
         }
 
@@ -175,11 +198,13 @@ struct WebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
             model.isLoading = true
             model.errorMessage = nil
+            model.setPageReady(false)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             model.isLoading = false
             model.errorMessage = nil
+            model.setPageReady(true)
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
