@@ -39,17 +39,66 @@ final class WebContainerModel: ObservableObject {
     @Published var errorMessage: String?
     weak var webView: WKWebView?
 
+    private var pageIsReady = false
+    private var pendingEvents: [(name: String, payload: [String: Any])] = []
+    private var notificationObservers: [NSObjectProtocol] = []
+
+    init() {
+        let center = NotificationCenter.default
+        notificationObservers.append(center.addObserver(forName: .fctAPNsToken, object: nil, queue: .main) { [weak self] note in
+            guard let token = note.object as? String else { return }
+            Task { @MainActor in self?.sendToWeb("fctAPNsToken", payload: ["token": token]) }
+        })
+        notificationObservers.append(center.addObserver(forName: .fctAPNsError, object: nil, queue: .main) { [weak self] note in
+            let message = note.object as? String ?? "APNs registration failed"
+            Task { @MainActor in self?.sendToWeb("fctAPNsError", payload: ["error": message]) }
+        })
+        notificationObservers.append(center.addObserver(forName: .fctNotificationOpened, object: nil, queue: .main) { [weak self] note in
+            let raw = note.object as? [AnyHashable: Any] ?? [:]
+            let payload = raw.reduce(into: [String: Any]()) { result, item in
+                if let key = item.key as? String { result[key] = item.value }
+            }
+            Task { @MainActor in self?.sendToWeb("fctNotificationOpened", payload: payload) }
+        })
+    }
+
+    deinit {
+        notificationObservers.forEach(NotificationCenter.default.removeObserver)
+    }
+
+    func setPageReady(_ ready: Bool) {
+        pageIsReady = ready
+        if ready {
+            let queued = pendingEvents
+            pendingEvents.removeAll()
+            queued.forEach { dispatchToWeb($0.name, payload: $0.payload) }
+        }
+    }
+
     func reload() {
         errorMessage = nil
         isLoading = true
+        setPageReady(false)
         webView?.load(URLRequest(url: URL(string: AppConfig.websiteURL)!))
     }
 
     func sendToWeb(_ name: String, payload: [String: Any]) {
-        guard let data = try? JSONSerialization.data(withJSONObject: payload),
-              let json = String(data: data, encoding: .utf8) else { return }
-        let script = "window.dispatchEvent(new CustomEvent('(name)', {detail: (json)}));"
-        webView?.evaluateJavaScript(script)
+        guard pageIsReady, webView != nil else {
+            pendingEvents.append((name, payload))
+            return
+        }
+        dispatchToWeb(name, payload: payload)
+    }
+
+    private func dispatchToWeb(_ name: String, payload: [String: Any]) {
+        guard let webView,
+              JSONSerialization.isValidJSONObject(payload),
+              let payloadData = try? JSONSerialization.data(withJSONObject: payload),
+              let payloadJSON = String(data: payloadData, encoding: .utf8),
+              let nameData = try? JSONEncoder().encode(name),
+              let nameJSON = String(data: nameData, encoding: .utf8) else { return }
+        let script = "window.dispatchEvent(new CustomEvent(\(nameJSON), { detail: \(payloadJSON) }));"
+        webView.evaluateJavaScript(script)
     }
 }
 
