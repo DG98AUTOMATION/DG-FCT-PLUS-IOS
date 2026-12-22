@@ -1,7 +1,6 @@
 import SwiftUI
 import WebKit
 import CoreLocation
-import PhotosUI
 import UniformTypeIdentifiers
 import UserNotifications
 
@@ -16,6 +15,8 @@ struct WebView: UIViewRepresentable {
 
         let config = WKWebViewConfiguration()
         config.userContentController = controller
+        // Use the persistent website data store so the existing web login session survives app launches.
+        config.websiteDataStore = .default()
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
 
@@ -217,6 +218,17 @@ struct WebView: UIViewRepresentable {
             model.errorMessage = error.localizedDescription
         }
 
+        // Handle links using target="_blank" and window.open inside the same WebView.
+        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+            guard navigationAction.targetFrame == nil, let url = navigationAction.request.url else { return nil }
+            if url.host == URL(string: AppConfig.websiteURL)?.host {
+                webView.load(URLRequest(url: url))
+            } else if ["https", "http", "mailto", "tel"].contains(url.scheme?.lowercased() ?? "") {
+                UIApplication.shared.open(url)
+            }
+            return nil
+        }
+
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             guard let url = navigationAction.request.url else { decisionHandler(.cancel); return }
             if url.scheme == "https" || url.scheme == "http" {
@@ -226,6 +238,9 @@ struct WebView: UIViewRepresentable {
                     UIApplication.shared.open(url)
                     decisionHandler(.cancel)
                 }
+            } else if ["mailto", "tel"].contains(url.scheme?.lowercased() ?? "") {
+                UIApplication.shared.open(url)
+                decisionHandler(.cancel)
             } else {
                 decisionHandler(.cancel)
             }
